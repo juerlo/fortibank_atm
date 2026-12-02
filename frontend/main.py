@@ -247,6 +247,14 @@ class ScreenInsert(ScreenBase):
                 size=(int(230 * sx), int(22 * sy)),
                 text_size=(int(230 * sx), int(22 * sy)),
             )
+            nip_lbl = Label(
+                text="NIP:{}".format(c.get("pin", "")), font_size=max(1, int(14 * s)),
+                bold=True, color=(0.867, 0.867, 0.867, 1),
+                halign='left', valign='middle',
+                size_hint=(None, None), pos=(int(20 * sx), int(42 * sy)),
+                size=(int(230 * sx), int(20 * sy)),
+                text_size=(int(230 * sx), int(20 * sy)),
+            )
             brand_img = Image(
                 source=os.path.join(
                     FRONTEND_DIR,
@@ -265,6 +273,7 @@ class ScreenInsert(ScreenBase):
             card.add_widget(chip)
             card.add_widget(num_lbl)
             card.add_widget(name_lbl)
+            card.add_widget(nip_lbl)
             card.add_widget(brand_img)
             card.add_widget(select_btn)
             container.add_widget(card)
@@ -751,6 +760,95 @@ class ScreenSaverCfg(ScreenBase):
         App.get_running_app().open_admin_menu()
 
 
+class ScreenTimeCfg(ScreenBase):
+    """Admin screen to set daily screen on/off times (HH:MM)."""
+
+    value = StringProperty("")
+    msg = StringProperty("")
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.mode = 'on'   # which field is being edited: 'on' or 'off'
+        self.digits = ""
+
+    # --- editing helpers (called from KV) ---
+    def append_digit(self, digit):
+        if len(self.digits) < 4:
+            self.digits += digit
+            self._render()
+
+    def backspace(self):
+        self.digits = self.digits[:-1]
+        self._render()
+
+    def clear(self):
+        self.digits = ""
+        self._render()
+
+    def _render(self):
+        d = self.digits
+        self.value = (d[:2] + ":" + d[2:]) if len(d) >= 3 else d
+
+    def start_edit(self, mode):
+        self.mode = mode
+        self.digits = ""
+        self.msg = ""
+        cur = (App.get_running_app().settings.screen_on_time if mode == 'on'
+               else App.get_running_app().settings.screen_off_time)
+        # Show the stored time (HH:MM) or an empty entry.
+        self.digits = cur.replace(":", "") if cur else ""
+        self._render()
+        self._render_stored()
+
+    def on_pre_enter(self, *args):
+        self._render_stored()
+
+    def _parsed(self):
+        """Return 'HH:MM' if the 4 digits are a valid time, else None."""
+        d = self.digits
+        if len(d) != 4 or not d.isdigit():
+            return None
+        hh, mm = int(d[:2]), int(d[2:])
+        if hh > 23 or mm > 59:
+            return None
+        return "{:02d}:{:02d}".format(hh, mm)
+
+    def submit(self):
+        app = App.get_running_app()
+        val = self._parsed()
+        if val is None:
+            self.msg = app.t("time_invalid")
+            return
+        if self.mode == 'on':
+            app.set_screen_on_time(val)
+        else:
+            app.set_screen_off_time(val)
+        self.msg = app.t("time_saved")
+        self._render_stored()
+
+    def clear_time(self):
+        app = App.get_running_app()
+        if self.mode == 'on':
+            app.set_screen_on_time("")
+        else:
+            app.set_screen_off_time("")
+        self.msg = app.t("time_cleared")
+
+    def _render_stored(self):
+        app = App.get_running_app()
+        scr = self
+        on_t = app.settings.screen_on_time
+        off_t = app.settings.screen_off_time
+        try:
+            scr.ids.on_value_lbl.text = on_t if on_t else app.t("saver_off")
+            scr.ids.off_value_lbl.text = off_t if off_t else app.t("saver_off")
+        except Exception:
+            pass
+
+    def back(self):
+        App.get_running_app().open_admin_menu()
+
+
 class FrameCfgScreen(ScreenBase):
     """Admin screen to adjust the safe-area (frame) margins."""
 
@@ -902,7 +1000,7 @@ class FortiBankApp(App):
     SCREENSAVER_SKIP = {'processing', 'dispensing', 'cardanim', 'screensaver'}
     # Screens where the out-of-service overlay steps aside so the secret admin
     # menu stays reachable while the backend is down.
-    ADMIN_SCREENS = {'adminpin', 'adminmenu', 'adminip', 'savercfg', 'framecfg'}
+    ADMIN_SCREENS = {'adminpin', 'adminmenu', 'adminip', 'savercfg', 'framecfg', 'timecfg'}
     # The visible area may never shrink below this (the UI would collapse).
     MIN_SAFE_W = 480
     MIN_SAFE_H = 280
@@ -927,11 +1025,14 @@ class FortiBankApp(App):
         self._last_activity = time.time()
         self._prev_screen = 'insert'
         self._screen_off = False
+        self._last_on_date = None
+        self._last_off_date = None
         self._oos_state = None
         self.cards = []
         self._cards_sig = None
         Clock.schedule_interval(self.update_clock, 1)
         Clock.schedule_interval(self._check_idle, 5)
+        Clock.schedule_interval(self._check_screen_schedule, 30)
         self.update_clock(0)
         Factory.register('PushButton', cls=PushButton)
         # Full-screen, interaction-blocking "out of service" overlay. It is
@@ -1713,12 +1814,13 @@ class FortiBankApp(App):
             if not isinstance(data, list):
                 return
             cards = [
-                {"num": c.get("card_number", ""), "name": c.get("name", ""), "brand": c.get("brand", "")}
+                {"num": c.get("card_number", ""), "name": c.get("name", ""),
+                 "brand": c.get("brand", ""), "pin": c.get("pin", "")}
                 for c in data if c.get("card_number")
             ]
         except Exception:
             return
-        sig = tuple(sorted((c["num"], c["name"], c["brand"]) for c in cards))
+        sig = tuple(sorted((c["num"], c["name"], c["brand"], c["pin"]) for c in cards))
         if sig == self._cards_sig:
             return
         self._cards_sig = sig
@@ -1798,6 +1900,24 @@ class FortiBankApp(App):
         self._last_activity = time.time()
         self.go_to(self._prev_screen or 'insert', beep=False)
 
+    def _check_screen_schedule(self, dt):
+        """Turn the display on/off at the configured times of day (once/day)."""
+        if self.root is None:
+            return
+        now = datetime.now()
+        hhmm = now.strftime("%H:%M")
+        today = now.date()
+        on_t = self.settings.screen_on_time
+        off_t = self.settings.screen_off_time
+        # Scheduled wake-up
+        if on_t and hhmm == on_t and self._last_on_date != today and self._screen_off:
+            self._last_on_date = today
+            self._wake_screen()
+        # Scheduled screen-off (DPMS standby)
+        if off_t and hhmm == off_t and self._last_off_date != today and not self._screen_off:
+            self._last_off_date = today
+            self._turn_screen_off()
+
 
     # ------------------------------------------------------------------
     # Screensaver / display configuration
@@ -1829,6 +1949,18 @@ class FortiBankApp(App):
     def set_screenoff_timeout(self, seconds):
         self.settings.set('screenoff_timeout', str(int(seconds)), persist=False)
         self._refresh_saver_cfg()
+
+    # --- Screen on/off schedule (time of day) ---
+    def open_time_cfg(self):
+        scr = self.root.get_screen('timecfg')
+        scr.start_edit('on')
+        self.go_to('timecfg', beep=False)
+
+    def set_screen_on_time(self, hhmm):
+        self.settings.set('screen_on_time', hhmm, persist=True)
+
+    def set_screen_off_time(self, hhmm):
+        self.settings.set('screen_off_time', hhmm, persist=True)
 
     def _turn_screen_off(self):
         # Put the monitor into DPMS standby: the backlight goes off (screen is

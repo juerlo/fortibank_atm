@@ -5,6 +5,15 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Added
+- Backend: every ATM use (withdrawal, balance inquiry and failed attempt) is now
+  recorded in a `transactions` table and exposed via `GET /api/transactions`.
+  The card admin web app shows them in a new **Transacciones** panel.
+- Backend: a background job restores every card's balance to its
+  `default_balance` at midnight (`00:00`) each day, logging a `daily_reset`
+  entry per card.
+- Frontend: the Admin menu has a **HORARIO PANTALLA / SCREEN SCHEDULE** screen to
+  set the daily time the display turns on and off (`HH:MM`); stored in
+  `settings.txt` as `screen_on_time` / `screen_off_time` (empty = disabled).
 - Backend: each card now has a `default_balance` field — the original/seed
   balance. A new `POST /api/cards/{card_number}/reset` endpoint restores a
   card's balance to its default. The card admin web app shows a "Default"

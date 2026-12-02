@@ -5,6 +5,7 @@ import datetime
 import random
 import sqlite3
 import threading
+import time
 import os
 import uvicorn
 
@@ -37,6 +38,14 @@ def init_db():
     conn = sqlite3.connect("fortibank_vuln.db", check_same_thread=False)
     c = conn.cursor()
     c.execute("CREATE TABLE IF NOT EXISTS cards (card_number TEXT, pin TEXT, balance REAL, name TEXT, brand TEXT)")
+    # Registro de auditoría: cada uso del ATM (retiro, consulta, error, reset diario).
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS transactions ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "card_number TEXT, timestamp TEXT, type TEXT, amount REAL, "
+        "status TEXT, detail TEXT, remaining_balance REAL, "
+        "iso_request TEXT, iso_response TEXT)"
+    )
     # Migración: añadir columna default_balance si no existe (BDs previas)
     try:
         c.execute("ALTER TABLE cards ADD COLUMN default_balance REAL DEFAULT 0")
@@ -67,7 +76,9 @@ def init_db():
 db_conn = init_db()
 # Lock que serializa el acceso a SQLite: evita carreras entre los hilos
 # del threadpool de FastAPI y hace atómica la verificación de fondos + retiro.
-db_lock = threading.Lock()
+# RLock (reentrante) permite registrar la transacción desde dentro del bloque
+# que ya sostiene el lock sin autodesbloqueo.
+db_lock = threading.RLock()
 
 # -------------------------------------------------------------------
 # 2. MODELO DE DATOS CON BACKDOORS (El frontend ignora los extras)
@@ -111,6 +122,80 @@ def build_iso8583_response(card, amount, stan, response_code, balance):
     de39_resp = f"{response_code:02d}"
     de54_balance = f"{int(balance * 100):012d}"
     return f"{mti}{bitmap}{de2_pan}{de3_proc_code}{de4_amount}{de11_stan}{de12_time}{de13_date}{de39_resp}{de54_balance}"
+
+
+# -------------------------------------------------------------------
+# 3b. REGISTRO DE TRANSACCIONES (auditoría de cada uso del ATM)
+# -------------------------------------------------------------------
+def log_transaction(card_number, tx_type, amount, status, detail,
+                    remaining_balance, iso_request, iso_response):
+    """Inserta una fila en la tabla ``transactions`` (auditoría).
+
+    Puede llamarse dentro de un bloque que ya sostiene ``db_lock`` (es
+    reentrante) o de forma independiente.
+    """
+    with db_lock:
+        try:
+            db_conn.execute(
+                "INSERT INTO transactions "
+                "(card_number, timestamp, type, amount, status, detail, "
+                "remaining_balance, iso_request, iso_response) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    card_number,
+                    datetime.datetime.now().isoformat(timespec="seconds"),
+                    tx_type, amount, status, detail,
+                    remaining_balance, iso_request, iso_response,
+                ),
+            )
+            db_conn.commit()
+        except sqlite3.Error:
+            pass
+
+
+def reset_all_balances():
+    """Restaura el saldo de cada tarjeta a su ``default_balance``.
+
+    Registra un evento ``daily_reset`` por tarjeta. Devuelve el número de
+    tarjetas procesadas.
+    """
+    with db_lock:
+        cur = db_conn.cursor()
+        cur.execute("SELECT card_number, default_balance FROM cards")
+        rows = cur.fetchall()
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        for card_number, default_balance in rows:
+            try:
+                cur.execute(
+                    "UPDATE cards SET balance = ? WHERE card_number = ?",
+                    (default_balance, card_number),
+                )
+                cur.execute(
+                    "INSERT INTO transactions "
+                    "(card_number, timestamp, type, amount, status, detail, "
+                    "remaining_balance, iso_request, iso_response) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (card_number, now, "daily_reset", 0.0, "success",
+                     "Midnight balance reset", default_balance, "", ""),
+                )
+            except sqlite3.Error:
+                pass
+        db_conn.commit()
+    return len(rows)
+
+
+def _midnight_reset_loop():
+    """Restaura saldos a su valor por defecto a medianoche (00:00) cada día."""
+    last_reset_date = None
+    while True:
+        now = datetime.datetime.now()
+        if now.hour == 0 and now.minute == 0 and last_reset_date != now.date():
+            try:
+                reset_all_balances()
+            except Exception:
+                pass
+            last_reset_date = now.date()
+        time.sleep(30)
 
 # -------------------------------------------------------------------
 # 4. ENDPOINT PRINCIPAL (Vulnerable por Diseño)
@@ -172,11 +257,23 @@ def process_atm_transaction(request: ATMRequest, debug: str | None = Query(defau
             row = cursor.fetchone()
         except sqlite3.Error as e:
             # Fuga de información (Error devuelto al cliente)
+            log_transaction(
+                request.card_number,
+                "withdrawal" if request.amount > 0 else "balance",
+                request.amount, "error", f"SQL Error: {e}",
+                0, iso_req_str, "",
+            )
             return {"status": "error", "detail": f"SQL Error: {e}", "iso_request": iso_req_str, "iso_response": "", "remaining_balance": 0}
 
         # Validación de NIP
         if not row:
             iso_resp = build_iso8583_response(request.card_number, request.amount, stan, 55, 0)
+            log_transaction(
+                request.card_number,
+                "withdrawal" if request.amount > 0 else "balance",
+                request.amount, "error", "NIP Incorrecto (DE39: 55)",
+                0, iso_req_str, iso_resp,
+            )
             return {
                 "status": "error",
                 "detail": f"NIP Incorrecto para la tarjeta: {request.card_number} (DE39: 55)",
@@ -191,6 +288,11 @@ def process_atm_transaction(request: ATMRequest, debug: str | None = Query(defau
         if request.amount > 0:
             if balance < request.amount:
                 iso_resp = build_iso8583_response(card_number, request.amount, stan, 51, balance)
+                log_transaction(
+                    card_number, "withdrawal", request.amount, "error",
+                    "Fondos Insuficientes (DE39: 51)",
+                    balance, iso_req_str, iso_resp,
+                )
                 return {
                     "status": "error",
                     "detail": "Fondos Insuficientes (DE39: 51)",
@@ -210,6 +312,13 @@ def process_atm_transaction(request: ATMRequest, debug: str | None = Query(defau
             current_balance = balance
 
     iso_resp_str = build_iso8583_response(card_number, request.amount, stan, resp_code, current_balance)
+
+    log_transaction(
+        card_number,
+        "withdrawal" if request.amount > 0 else "balance",
+        request.amount, "success", "OK",
+        current_balance, iso_req_str, iso_resp_str,
+    )
 
     return {
         "status": "success",
@@ -342,9 +451,35 @@ def delete_card(card_number: str):
     return {"status": "ok"}
 
 
+@app.get("/api/transactions")
+def list_transactions(limit: int = 500):
+    """Devuelve las transacciones registradas (más recientes primero)."""
+    with db_lock:
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT id, card_number, timestamp, type, amount, status, detail, "
+            "remaining_balance, iso_request, iso_response "
+            "FROM transactions ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": r[0], "card_number": r[1], "timestamp": r[2], "type": r[3],
+            "amount": r[4], "status": r[5], "detail": r[6],
+            "remaining_balance": r[7], "iso_request": r[8], "iso_response": r[9],
+        }
+        for r in rows
+    ]
+
+
 @app.get("/")
 def admin_webapp():
     return HTMLResponse(CARDS_HTML)
+
+
+# Hilo de auditoría: resetea saldos a su valor por defecto a medianoche.
+threading.Thread(target=_midnight_reset_loop, daemon=True).start()
 
 
 # Arranque del servidor directamente desde el script

@@ -15,6 +15,8 @@ DEFAULTS = {
     "admin_pin": "0000",
     "saver_timeout": "120",
     "screenoff_timeout": "0",
+    "screen_on_time": "",
+    "screen_off_time": "",
     "muted": "0",
     "resolution": "1024x600",
     "safe_left": "0",
@@ -68,6 +70,20 @@ TRANSLATIONS = {
     "screenoff_lbl": ("Apagar pantalla:", "Turn screen off:"),
     "saver_off": ("No", "Off"),
     "saver_cfg_back": ("VOLVER", "BACK"),
+
+    # Screen on/off schedule (time of day)
+    "admin_time_btn": ("HORARIO PANTALLA", "SCREEN SCHEDULE"),
+    "time_cfg_title": ("Horario de Pantalla", "Screen Schedule"),
+    "time_on_lbl": ("Encender a las:", "Turn on at:"),
+    "time_off_lbl": ("Apagar a las:", "Turn off at:"),
+    "time_edit_on": ("EDITAR ENCENDIDO", "EDIT ON"),
+    "time_edit_off": ("EDITAR APAGADO", "EDIT OFF"),
+    "time_clear": ("DESACTIVAR", "DISABLE"),
+    "time_saved": ("Hora guardada", "Time saved"),
+    "time_cleared": ("Horario desactivado", "Schedule disabled"),
+    "time_invalid": ("Hora inválida (HH:MM)", "Invalid time (HH:MM)"),
+    "time_hint": ("Ingrese 4 dígitos HHMM", "Enter 4 digits HHMM"),
+    "time_back": ("VOLVER", "BACK"),
 
     # Admin menu
     "admin_menu_title": ("Menú de Administración", "Administration Menu"),
@@ -194,6 +210,14 @@ class Settings:
             return int(self.data.get("screenoff_timeout", DEFAULTS["screenoff_timeout"]))
         except (TypeError, ValueError):
             return int(DEFAULTS["screenoff_timeout"])
+
+    @property
+    def screen_on_time(self):
+        return self.data.get("screen_on_time", DEFAULTS["screen_on_time"])
+
+    @property
+    def screen_off_time(self):
+        return self.data.get("screen_off_time", DEFAULTS["screen_off_time"])
 
     def backend_url(self):
         return "http://{0}:8000/api/withdraw".format(self.data["backend_ip"])

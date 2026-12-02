@@ -164,6 +164,8 @@ backend_ip=192.168.241.11
 admin_pin=0000
 saver_timeout=120
 screenoff_timeout=0
+screen_on_time=
+screen_off_time=
 muted=0
 resolution=1024x600
 safe_left=0
@@ -178,6 +180,8 @@ safe_bottom=0
 - `admin_pin` - 4-digit PIN for the secret menu
 - `saver_timeout` - seconds before the screensaver (0 = off)
 - `screenoff_timeout` - seconds before the display blanks (0 = off)
+- `screen_on_time` - daily time (`HH:MM`) to wake the display; empty = disabled
+- `screen_off_time` - daily time (`HH:MM`) to put the display in DPMS standby; empty = disabled
 - `muted` - `1` mutes all sound (app-level + hardware DAC), `0` = sound on
 - `resolution` - preset applied on next boot (`1024x600` or `1920x1080`)
 - `safe_left` / `safe_top` / `safe_right` / `safe_bottom` - frame (bezel)
@@ -206,6 +210,8 @@ The menu lets you configure:
   The line under it shows this frontend's own IP/hostname.
 - **Change PIN** - set a new 4-digit admin PIN (entered twice to confirm)
 - **Screensaver** - idle timeout and display-off delay (see below)
+- **Screen schedule** - `HORARIO PANTALLA` sets the daily time the display turns
+  on and off (`HH:MM`, 4-digit keypad); leave a time empty/`DESACTIVAR` to disable
 - **Mute** - `SILENCIO` toggles all sound (app + hardware)
 - **Reset balances** - `RESET SALDOS` restores every card to its
   `default_balance` (via `POST /api/cards/{card_number}/reset`)
@@ -271,6 +277,11 @@ The backend IP is configurable from the admin menu.
 A card-management web app is served at `http://<backend_ip>:8000/` — use it to
 add, edit or delete cards (the ATM picks up changes automatically within ~15 s).
 See [backend/README.md](backend/README.md#card-management-api--web-app).
+
+Every ATM use (withdrawal, balance inquiry, failed attempt) is recorded in a
+`transactions` table and shown in the web app under **Transacciones**
+(`GET /api/transactions`). A background job restores every card's balance to its
+`default_balance` at midnight (`00:00`) each day, logging a `daily_reset` entry.
 
 - Backend source & install guide: [backend/](backend/) (`backend/README.md`)
 - Lab backend access (SSH, paths, API): [docs/BACKEND_ACCESS.md](docs/BACKEND_ACCESS.md)

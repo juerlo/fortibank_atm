@@ -77,6 +77,15 @@
     <ul id="clients" class="clients"></ul>
     <div class="msg" id="msg3"></div>
   </section>
+
+  <section class="panel">
+    <h2>Transacciones (<span id="txCount">0</span>)</h2>
+    <table>
+      <thead><tr><th>Fecha/Hora</th><th>Tarjeta</th><th>Titular</th><th>Tipo</th><th>Monto</th><th>Estado</th><th>Saldo restante</th><th>Detalle</th></tr></thead>
+      <tbody id="txRows"></tbody>
+    </table>
+    <div class="msg" id="msg4"></div>
+  </section>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -230,10 +239,49 @@ async function loadClients() {
   }
 }
 
+async function loadTransactions() {
+  try {
+    const r = await fetch('/api/transactions');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    let data = await r.json();
+    if (!Array.isArray(data)) data = [];
+    const tbody = $('#txRows');
+    tbody.innerHTML = '';
+    $('#txCount').textContent = data.length;
+    const typeLabel = t => ({withdrawal: 'Retiro', balance: 'Consulta', daily_reset: 'Reset diario'}[t] || t || '');
+    data.forEach(tx => {
+      const c = cards.find(x => x.card_number === tx.card_number);
+      const name = c ? (c.name || '') : '';
+      const ok = (tx.status === 'success');
+      const tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td class="seen">' + (tx.timestamp || '') + '</td>' +
+        '<td class="num">' + (tx.card_number || '') + '</td>' +
+        '<td>' + name + '</td>' +
+        '<td>' + typeLabel(tx.type) + '</td>' +
+        '<td>' + money(tx.amount || 0) + '</td>' +
+        '<td style="color:' + (ok ? 'var(--ok)' : 'var(--err)') + ';font-weight:600">' + (ok ? 'OK' : 'Error') + '</td>' +
+        '<td>' + money(tx.remaining_balance || 0) + '</td>' +
+        '<td>' + (tx.detail || '') + '</td>';
+      tbody.appendChild(tr);
+    });
+    if (!data.length) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td colspan="8" class="seen">Sin transacciones registradas</td>';
+      tbody.appendChild(tr);
+    }
+    setMsg($('#msg4'), '', true);
+  } catch (e) {
+    setMsg($('#msg4'), 'No se pudo cargar: ' + e.message, false);
+  }
+}
+
 load();
 setInterval(load, 10000);
 loadClients();
 setInterval(loadClients, 5000);
+loadTransactions();
+setInterval(loadTransactions, 10000);
 </script>
 </body>
 </html>

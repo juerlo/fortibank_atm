@@ -135,6 +135,8 @@
         name: 'adminmenu'
     ScreenSaverCfg:
         name: 'savercfg'
+    ScreenTimeCfg:
+        name: 'timecfg'
     AdminIpScreen:
         name: 'adminip'
     FrameCfgScreen:
@@ -613,23 +615,23 @@
         HeaderBar
         BoxLayout:
             orientation: 'vertical'
-            padding: [app.sx * 50, app.sy * 30]
-            spacing: app.scale * 12
+            padding: [app.sx * 50, app.sy * 16]
+            spacing: app.scale * 8
             Label:
                 id: admin_menu_title
                 text: "Menú de Administración"
-                font_size: app.scale * 28
+                font_size: app.scale * 24
                 bold: True
                 size_hint_y: None
-                height: app.sy * 45
+                height: app.sy * 34
                 halign: 'center'
                 valign: 'middle'
                 text_size: self.size
             GridLayout:
                 cols: 2
-                spacing: app.scale * 12
+                spacing: app.scale * 10
                 size_hint_y: None
-                height: app.sy * 100
+                height: app.sy * 64
                 AtmButton:
                     id: admin_lang_btn
                     text: "Idioma: Español"
@@ -642,7 +644,7 @@
                 orientation: 'horizontal'
                 spacing: app.scale * 12
                 size_hint_y: None
-                height: app.sy * 60
+                height: app.sy * 50
                 Label:
                     id: admin_backend_lbl
                     text: "Backend IP:"
@@ -674,7 +676,7 @@
                 font_size: app.scale * 18
                 color: 0.64, 0.70, 0.78, 1
                 size_hint_y: None
-                height: app.sy * 26
+                height: app.sy * 20
                 halign: 'center'
                 valign: 'middle'
                 text_size: self.size
@@ -684,15 +686,15 @@
                 font_size: app.scale * 16
                 color: 0.95, 0.61, 0.07, 1
                 size_hint_y: None
-                height: app.sy * 28
+                height: app.sy * 22
                 halign: 'center'
                 valign: 'middle'
                 text_size: self.size
             GridLayout:
                 cols: 3
-                spacing: app.scale * 10
+                spacing: app.scale * 8
                 size_hint_y: None
-                height: app.sy * 225
+                height: app.sy * 170
                 AtmButton:
                     id: admin_change_pin
                     text: "CAMBIAR NIP"
@@ -705,22 +707,10 @@
                     id: admin_mute_btn
                     text: "SILENCIO"
                     on_release: app.toggle_mute()
-                CancelButton:
-                    id: admin_poweroff
-                    text: "APAGAR"
-                    on_release: app.do_poweroff()
-                AtmButton:
-                    id: admin_reboot
-                    text: "REINICIAR"
-                    on_release: app.do_reboot()
                 AtmButton:
                     id: admin_reset_balance
                     text: "RESET SALDOS"
                     on_release: app.reset_cards_balance()
-                CancelButton:
-                    id: admin_close
-                    text: "CERRAR"
-                    on_release: app.close_admin()
                 AtmButton:
                     id: admin_resolution_btn
                     text: "RESOLUCIÓN"
@@ -729,6 +719,27 @@
                     id: admin_frame_btn
                     text: "MARCO"
                     on_release: app.open_frame_cfg()
+                AtmButton:
+                    id: admin_time_btn
+                    text: app.t("admin_time_btn")
+                    on_release: app.open_time_cfg()
+            GridLayout:
+                cols: 3
+                spacing: app.scale * 8
+                size_hint_y: None
+                height: app.sy * 50
+                CancelButton:
+                    id: admin_poweroff
+                    text: "APAGAR"
+                    on_release: app.do_poweroff()
+                CancelButton:
+                    id: admin_reboot
+                    text: "REINICIAR"
+                    on_release: app.do_reboot()
+                EnterKey:
+                    id: admin_close
+                    text: "CERRAR"
+                    on_release: app.close_admin()
             Widget:
                 size_hint_y: 1
 
@@ -921,6 +932,186 @@
                     size_hint: None, None
                     size: app.sx * 320, app.sy * 58
                     on_release: root.back()
+
+<ScreenTimeCfg>:
+    BoxLayout:
+        orientation: 'vertical'
+        HeaderBar
+        BoxLayout:
+            orientation: 'vertical'
+            padding: [app.sx * 50, app.sy * 15]
+            spacing: app.scale * 8
+            Label:
+                text: app.t("time_cfg_title")
+                font_size: app.scale * 24
+                bold: True
+                size_hint_y: None
+                height: app.sy * 40
+                halign: 'center'
+                valign: 'middle'
+                text_size: self.size
+            Label:
+                text: app.t("time_hint")
+                font_size: app.scale * 15
+                color: 0.64, 0.70, 0.78, 1
+                size_hint_y: None
+                height: app.sy * 20
+                halign: 'center'
+                valign: 'middle'
+                text_size: self.size
+            BoxLayout:
+                orientation: 'horizontal'
+                spacing: app.scale * 10
+                size_hint_y: None
+                height: app.sy * 50
+                Label:
+                    text: app.t("time_on_lbl")
+                    font_size: app.scale * 18
+                    bold: True
+                    size_hint_x: None
+                    width: app.sx * 200
+                    halign: 'left'
+                    valign: 'middle'
+                    text_size: self.size
+                Label:
+                    id: on_value_lbl
+                    text: "—"
+                    font_size: app.scale * 22
+                    bold: True
+                    color: 0.95, 0.61, 0.07, 1
+                AtmButton:
+                    text: app.t("time_edit_on")
+                    font_size: app.scale * 16
+                    size_hint_x: None
+                    width: app.sx * 230
+                    on_release: root.start_edit('on')
+            BoxLayout:
+                orientation: 'horizontal'
+                spacing: app.scale * 10
+                size_hint_y: None
+                height: app.sy * 50
+                Label:
+                    text: app.t("time_off_lbl")
+                    font_size: app.scale * 18
+                    bold: True
+                    size_hint_x: None
+                    width: app.sx * 200
+                    halign: 'left'
+                    valign: 'middle'
+                    text_size: self.size
+                Label:
+                    id: off_value_lbl
+                    text: "—"
+                    font_size: app.scale * 22
+                    bold: True
+                    color: 0.95, 0.61, 0.07, 1
+                AtmButton:
+                    text: app.t("time_edit_off")
+                    font_size: app.scale * 16
+                    size_hint_x: None
+                    width: app.sx * 230
+                    on_release: root.start_edit('off')
+            Label:
+                text: root.msg
+                font_size: app.scale * 15
+                color: 0.95, 0.61, 0.07, 1
+                size_hint_y: None
+                height: app.sy * 22
+                halign: 'center'
+                valign: 'middle'
+                text_size: self.size
+
+            AnchorLayout:
+                size_hint_y: None
+                height: app.sy * 64
+                Label:
+                    text: root.value
+                    font_size: app.scale * 38
+                    bold: True
+                    color: 0.067, 0.067, 0.067, 1
+                    size_hint: None, None
+                    size: app.sx * 460, app.sy * 62
+                    halign: 'center'
+                    valign: 'middle'
+                    text_size: self.size
+                    canvas.before:
+                        Color:
+                            rgba: 1, 1, 1, 1
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [app.scale * 8]
+            AnchorLayout:
+                size_hint_y: None
+                height: app.sy * 190
+                GridLayout:
+                    cols: 3
+                    spacing: app.scale * 8
+                    size_hint: None, None
+                    size: app.sx * 320, app.sy * 190
+                    NumKey:
+                        text: "1"
+                        on_release: root.append_digit("1")
+                    NumKey:
+                        text: "2"
+                        on_release: root.append_digit("2")
+                    NumKey:
+                        text: "3"
+                        on_release: root.append_digit("3")
+                    NumKey:
+                        text: "4"
+                        on_release: root.append_digit("4")
+                    NumKey:
+                        text: "5"
+                        on_release: root.append_digit("5")
+                    NumKey:
+                        text: "6"
+                        on_release: root.append_digit("6")
+                    NumKey:
+                        text: "7"
+                        on_release: root.append_digit("7")
+                    NumKey:
+                        text: "8"
+                        on_release: root.append_digit("8")
+                    NumKey:
+                        text: "9"
+                        on_release: root.append_digit("9")
+                    ClearKey:
+                        text: app.t("time_clear")
+                        font_size: app.scale * 12
+                        on_release: root.backspace()
+                    NumKey:
+                        text: "0"
+                        on_release: root.append_digit("0")
+                    Widget:
+            BoxLayout:
+                orientation: 'horizontal'
+                spacing: app.scale * 14
+                size_hint_y: None
+                height: app.sy * 66
+                AnchorLayout:
+                    EnterKey:
+                        text: app.t("admin_pin_enter")
+                        font_size: app.scale * 16
+                        size_hint: None, None
+                        size: app.sx * 220, app.sy * 56
+                        on_release: root.submit()
+                AnchorLayout:
+                    AtmButton:
+                        text: app.t("time_clear")
+                        font_size: app.scale * 16
+                        size_hint: None, None
+                        size: app.sx * 220, app.sy * 56
+                        on_release: root.clear_time()
+                AnchorLayout:
+                    PinCancelButton:
+                        text: app.t("time_back")
+                        font_size: app.scale * 16
+                        size_hint: None, None
+                        size: app.sx * 220, app.sy * 56
+                        on_release: root.back()
+            Widget:
+                size_hint_y: 1
 
 <AdminIpScreen>:
     BoxLayout:
